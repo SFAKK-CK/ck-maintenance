@@ -4710,55 +4710,34 @@ function tRSP(){var el=document.getElementById('tSP');if(!el)return;var h='';
 function tComplete(){
   var rc=(document.getElementById('tCRC').value||'').trim(),fix=(document.getElementById('tCFix').value||'').trim();
   if(!rc){toast('กรุณากรอกสาเหตุ','error');return;}
+  if(window._tCompleting)return;   // ignore a second press while saving
   var note=(document.getElementById('tCNote').value||'').trim();
   var full='🔍 สาเหตุ: '+rc+'\n🔧 วิธีแก้ไข: '+fix+(note?'\n📝 '+note:'');
   var partsLog=_techSelected.map(function(s){return s.name+' x'+s.qty;}).join(', ');
+  // All-or-nothing close (14 Dec 2026): ONE call saves status, fix, parts and
+  // photos together. If it fails, nothing is saved and the form stays filled in.
+  // The requestId makes a retry after lost signal safe (no double save).
+  var tid=_techCurrent.ticketNumber;
+  if(!_techCurrent._cmpReqId)_techCurrent._cmpReqId=tid+'-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+  window._tCompleting=true;
   showLoading('กำลังบันทึก...');
-  // Step 0: Ensure ACCEPTED_AT is set (for tickets accepted before the fix)
   postToScript({
-    action:'acceptTicket_tech',
-    ticketNumber:_techCurrent.ticketNumber,
-    staffName:window._loggedInUser.name
-  }).then(function(){
-    // Step 1: Mark ticket complete via updateTicketStatus (proven working)
-    return postToScript({
-      action:'updateTicketStatus',
-      ticketNumber:_techCurrent.ticketNumber,
-      status:'🟢 Completed',
-      technician:window._loggedInUser.name,
-      correction:full,
-      spareParts:partsLog
-    });
-  }).then(function(){
-    // Step 2: Deduct inventory and/or upload photos
-    if(_techSelected.length>0 || _cmpPhotos.length>0){
-      showLoading('กำลังตัดสต็อก...');
-      return new Promise(function(resolve){setTimeout(resolve,1500);}).then(function(){
-        var deductPayload={
-          action:'stockDeduct_tech',
-          ticketNumber:_techCurrent.ticketNumber,
-          staffName:window._loggedInUser.name,
-          notes:full,
-          department:_techCurrent.department,
-          machineCode:_techCurrent.machine,
-          parts:_techSelected.map(function(s){return{code:s.code,name:s.name,qty:s.qty,unit:s.unit};})
-        };
-        if(_cmpPhotos.length>0)deductPayload.photos=_cmpPhotos.map(function(p){return{name:p.name,data:p.data};});
-        return postToScript(deductPayload);
-      });
-    }
-  }).then(function(){
-    hideLoading();_techSelected.forEach(function(s){var p=_techParts.find(function(x){return x.code===s.code;});if(p)p.stock=Math.max(0,p.stock-s.qty);});_techSelected=[];tBack();
-    toast(partsLog?'เสร็จสิ้น ✓ ตัดสต็อกแล้ว':'เสร็จสิ้น ✓');
+    action:'completeAtomic_tech',
+    requestId:_techCurrent._cmpReqId,
+    ticketNumber:tid,
+    staffName:window._loggedInUser.name,
+    correction:full,
+    spareParts:partsLog,
+    photos:_cmpPhotos.map(function(p){return{name:p.name,data:p.data};})
+  }).then(function(res){
+    window._tCompleting=false;hideLoading();
+    if(res&&res.success===false)throw new Error(res.error||'Save failed');
+    _techSelected=[];_cmpPhotos=[];tBack();
+    toast('เสร็จสิ้น ✓ บันทึกเรียบร้อย / Completed','success');
   }).catch(function(e){
-    hideLoading();
-    // Steps 0+1 already succeeded — ticket is Completed. Only stock deduction may have failed.
-    _techSelected=[];tBack();
-    if(partsLog){
-      toast('ปิดงานแล้ว ✓ แต่ตัดสต็อกไม่สำเร็จ — กรุณาตัดสต็อกด้วยมือ','warn');
-    } else {
-      toast('Error: '+e.message,'error');
-    }
+    window._tCompleting=false;hideLoading();
+    // Nothing was saved - keep everything on screen so the technician can retry.
+    toast('❌ ยังไม่ได้บันทึก / Not saved: '+(e&&e.message?e.message:e),'error');
   });
 }
 
