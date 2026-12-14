@@ -4304,12 +4304,12 @@ function loadTechTickets(staff, opts) {
   if (!_techParts.length) fetch(APPS_SCRIPT_URL + '?action=getInventoryItems').then(function(r){return r.json();}).then(function(d){if(d.success)_techParts=d.items||[];}).catch(function(){});
 }
 
-function tNorm(st){st=String(st);if(st.indexOf('Cancelled')>=0||st.indexOf('cancelled')>=0)return'Cancelled';if(st.indexOf('Completed')>=0)return'Completed';if(st.indexOf('In Progress')>=0)return'In Progress';if(st.indexOf('Inquiring')>=0)return'Inquiring';if(st.indexOf('PR Approval')>=0||st.indexOf('Vendor Selection')>=0||st.indexOf('Vendor Compare')>=0)return'PR Pending';if(st.indexOf('Waiting')>=0&&st.indexOf('Part')>=0)return'Waiting Parts';if(st.indexOf('Outside')>=0)return'Outside Team';if(st.indexOf('Submitted')>=0||st.indexOf('Assigned')>=0)return'New';return'New';}
-function tLbl(st){return{'New':'รอดำเนินการ','In Progress':'กำลังดำเนินการ','Inquiring':'ขอใบเสนอราคา','PR Pending':'รออนุมัติ PR','Waiting Parts':'รออะไหล่','Outside Team':'รอทีมภายนอก','Completed':'เสร็จสิ้น'}[st]||st;}
-function tCls(st){return{'New':'s-new','In Progress':'s-ip','Inquiring':'s-wait','PR Pending':'s-wait','Waiting Parts':'s-wait','Outside Team':'s-out','Completed':'s-done'}[st]||'s-ip';}
+function tNorm(st){st=String(st);if(st.indexOf('Cancelled')>=0||st.indexOf('cancelled')>=0)return'Cancelled';if(st.indexOf('Completed')>=0)return'Completed';if(st.indexOf('In Progress')>=0)return'In Progress';if(st.indexOf('Inquiring')>=0)return'Inquiring';if(st.indexOf('Vendor Selection')>=0||st.indexOf('Vendor Compare')>=0)return'Vendor Select';if(st.indexOf('PR Approval')>=0)return'PR Pending';if(st.indexOf('Waiting')>=0&&st.indexOf('Part')>=0)return'Waiting Parts';if(st.indexOf('Outside')>=0)return'Outside Team';if(st.indexOf('Submitted')>=0||st.indexOf('Assigned')>=0)return'New';return'New';}
+function tLbl(st){return{'New':'รอดำเนินการ','In Progress':'กำลังดำเนินการ','Inquiring':'ขอใบเสนอราคา','PR Pending':'รออนุมัติ PR','Vendor Select':'รอ GM เลือกผู้ขาย','Waiting Parts':'รออะไหล่','Outside Team':'รอทีมภายนอก','Completed':'เสร็จสิ้น'}[st]||st;}
+function tCls(st){return{'New':'s-new','In Progress':'s-ip','Inquiring':'s-wait','PR Pending':'s-wait','Vendor Select':'s-wait','Waiting Parts':'s-wait','Outside Team':'s-out','Completed':'s-done'}[st]||'s-ip';}
 function tBg(st){return{'New':'#fef3c7','In Progress':'#dbeafe','Waiting Parts':'#fef3c7','Outside Team':'#f3e8ff','Completed':'#dcfce7'}[st]||'#f1f5f9';}
 function tCol(st){return{'New':'#92400e','In Progress':'#1e40af','Waiting Parts':'#92400e','Outside Team':'#6b21a8','Completed':'#166534'}[st]||'#334155';}
-function tFroz(st){return st==='Waiting Parts'||st==='Outside Team'||st==='Inquiring'||st==='PR Pending';}
+function tFroz(st){return st==='Waiting Parts'||st==='Outside Team'||st==='Inquiring'||st==='PR Pending'||st==='Vendor Select';}
 function tAge(ts){if(!ts)return'';var d=new Date(ts);if(isNaN(d))return'';var days=Math.floor((new Date()-d)/864e5);return days<=0?'วันนี้':days===1?'เมื่อวาน':'ผ่านมา '+days+' วัน';}
 function tParsePhotos(str){if(!str||str==='undefined')return[];return str.split(/[\n,]/).map(function(url){url=url.trim();if(!url)return null;var m=url.match(/\/d\/([a-zA-Z0-9_-]+)/);if(m)return{id:m[1],thumb:'https://drive.google.com/thumbnail?id='+m[1]+'&sz=w200',full:'https://drive.google.com/thumbnail?id='+m[1]+'&sz=w800'};if(url.match(/^https?:\/\//))return{id:'',thumb:url,full:url};return null;}).filter(Boolean);}
 var _photoList=[], _photoIdx=0;
@@ -4353,13 +4353,14 @@ function renderTechList(){
 
   // ===== ON-GOING — grouped by status =====
   h+='<div id="ttPL" class="tech-list">';
-  var order=['In Progress','New','Waiting Parts','Inquiring','PR Pending','Outside Team'];
+  var order=['In Progress','New','Waiting Parts','Inquiring','PR Pending','Vendor Select','Outside Team'];
   var secMeta={
     'In Progress':{dot:'#007AFF',lbl:'🔵 กำลังดำเนินการ / In Progress'},
     'New':{dot:'#FF9500',lbl:'🟠 รอดำเนินการ / New'},
     'Waiting Parts':{dot:'#FF9500',lbl:'⏳ รออะไหล่ / Waiting Parts'},
     'Inquiring':{dot:'#FF9500',lbl:'📋 ขอใบเสนอราคา / Inquiring'},
     'PR Pending':{dot:'#FF9500',lbl:'📝 รออนุมัติ PR / PR Pending'},
+    'Vendor Select':{dot:'#FF9500',lbl:'🔍 รอ GM เลือกผู้ขาย / Vendor Selection'},
     'Outside Team':{dot:'#AF52DE',lbl:'🚚 รอทีมภายนอก / Outside Team'}
   };
   var grouped={}; pe.forEach(function(t){(grouped[t._st]=grouped[t._st]||[]).push(t);});
@@ -4421,7 +4422,7 @@ function tCardHTML(t,u,now){
   card+=tTeamAssigned(t,u);
   if(hasPO&&st==='Waiting Parts')card+='<div class="tt-po">✅ PO: '+esc(t.poNumber)+' — พร้อมซ่อมเมื่ออะไหล่มาถึง</div>';
   if(frozen){
-    var fMsg={'Waiting Parts':'🔒 รออะไหล่ — รอ PO/จัดส่ง','Outside Team':'🔒 รอทีมภายนอก — รอจัดซื้อดำเนินการ','Inquiring':'🔒 ขอใบเสนอราคา — รอจัดซื้อสอบราคา','PR Pending':'🔒 รออนุมัติ PR จาก GM'}[st]||'🔒 ใบงานถูกระงับ';
+    var fMsg={'Waiting Parts':'🔒 รออะไหล่ — รอ PO/จัดส่ง','Outside Team':'🔒 รอทีมภายนอก — รอจัดซื้อดำเนินการ','Inquiring':'🔒 ขอใบเสนอราคา — รอจัดซื้อสอบราคา','PR Pending':'🔒 รออนุมัติ PR จาก GM','Vendor Select':'🔒 PR อนุมัติแล้ว — รอ GM เลือกผู้ขาย'}[st]||'🔒 ใบงานถูกระงับ';
     card+='<div class="tt-lock wait">'+fMsg+'</div>';
   } else if(gateAccept){
     card+='<div class="tt-act"><button class="tt-b-accept" onclick="tAccept(\''+tid+'\')">✓ รับงาน / Accept Job</button></div>';
@@ -4555,7 +4556,7 @@ function tRenderDetail(){
   var _hasPO=!!(t.poNumber&&t.poNumber.trim());
   var _isFroz=tFroz(st)&&!(st==='Waiting Parts'&&_hasPO);
   if(_isFroz){
-    var fzMsg={'Waiting Parts':'รออะไหล่ — รอ PO จากจัดซื้อ','Outside Team':'รอทีมภายนอก — รอจัดซื้อดำเนินการ','Inquiring':'ขอใบเสนอราคา — รอจัดซื้อสอบราคา','PR Pending':'รออนุมัติ PR จาก GM'}[st]||'ใบงานถูกระงับ';
+    var fzMsg={'Waiting Parts':'รออะไหล่ — รอ PO จากจัดซื้อ','Outside Team':'รอทีมภายนอก — รอจัดซื้อดำเนินการ','Inquiring':'ขอใบเสนอราคา — รอจัดซื้อสอบราคา','PR Pending':'รออนุมัติ PR จาก GM','Vendor Select':'PR อนุมัติแล้ว — รอ GM เลือกผู้ขาย'}[st]||'ใบงานถูกระงับ';
     h+=photoHtml;
     h+='<div class="td-banner froz" style="cursor:pointer" onclick="openTicketCard(_techCurrent)"><div class="bt">🔒 '+fzMsg+'</div><div class="bs">ไม่สามารถอัพเดทได้จนกว่าสถานะจะเปลี่ยน</div></div>';
     h+='<button class="tc-open" onclick="openTicketCard(_techCurrent)">📋 ดูรายละเอียดทั้งหมด / View full details</button>';
