@@ -5,6 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>ระบบแจ้งซ่อม | C.K. Frozen Fish — Unified Login</title>
 <style>
+/* Split-PR family + full ticket card popup (ported from CCS 14 Dec 2026) */
+.sp-fam{background:rgba(238,242,255,.75);border:1px solid #c7d2fe;border-radius:14px;padding:12px 14px;margin:12px 0}
+.sp-fam-hd{font-size:13px;font-weight:700;color:#3730a3;margin-bottom:8px}
+.sp-fam-row{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:9px 12px;margin-top:6px;transition:transform .18s cubic-bezier(.34,1.56,.64,1),box-shadow .18s}
+.sp-fam-row:active{transform:scale(.97)}
+.sp-fam-row:hover{box-shadow:0 3px 10px rgba(15,30,61,.08)}
+.tc-modal{display:none;position:fixed;inset:0;background:rgba(15,30,61,.55);z-index:560;align-items:flex-end;justify-content:center}
+.tc-modal.show{display:flex}
+.tc-sheet{background:#f6f8fc;width:100%;max-width:620px;max-height:92vh;border-radius:18px 18px 0 0;display:flex;flex-direction:column;overflow:hidden}
+.tc-head{background:#1a2744;color:#fff;padding:13px 16px;display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.tc-head .tc-t{flex:1;font-size:15px;font-weight:600}
+.tc-x{background:rgba(255,255,255,.16);border:none;color:#fff;width:32px;height:32px;border-radius:50%;font-size:17px;cursor:pointer}
+.tc-body{overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px}
+.tc-open{width:100%;margin-top:12px;padding:11px;background:#1a2744;color:#fff;border:none;border-radius:8px;font-size:15px;font-weight:600;cursor:pointer}
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
   --navy:#1a2744;--navy2:#243358;--navy3:#0f1e3d;
@@ -1486,6 +1500,17 @@ input:focus,select:focus,textarea:focus,
             <option value="อื่นๆ">อื่นๆ — ระบุในช่องรายการสินค้า / Other — describe in Items field</option>
           </select>
         </div>
+        <!-- Open PR only: structured item rows (ported from CCS 14 Dec 2026). Emits the
+             numbered "ขอซื้อ / Requested:" block that _parsePrItems_ and the vendor
+             form's per-item price grid read, so Purchasing can price every line. -->
+        <div class="field" id="prItemsField" style="display:none">
+          <label class="lbl">รายการที่ต้องการซื้อ <span class="en">Items to purchase</span> <span class="req">*</span>
+            <span id="prItemsCount" style="float:right;font-weight:400;color:#94a3b8;font-size:12px"></span></label>
+          <div id="prItemsRows"></div>
+          <button type="button" onclick="prAddItem()"
+            style="width:100%;padding:10px;border:1.5px dashed #cbd5e1;border-radius:8px;background:transparent;color:#2563eb;font-size:14px;font-weight:600;cursor:pointer">
+            ＋ เพิ่มรายการ / Add item</button>
+        </div>
         <div class="field">
           <label class="lbl" for="cause">อาการ/สาเหตุ <span class="en">Symptom / Cause</span> <span class="req">*</span></label>
           <textarea id="cause" rows="3" placeholder="อธิบายปัญหา... / Describe the issue..."></textarea>
@@ -1622,6 +1647,7 @@ input:focus,select:focus,textarea:focus,
         <div id="usInquiringLock" style="display:none;background:#fce4ec;border:1.5px solid #f48fb1;border-radius:10px;padding:16px;margin-top:8px">
           <div style="font-size:20px;font-weight:700;color:#880e4f;margin-bottom:6px">🔒 รอ PO Number จากทีมจัดซื้อ</div>
           <div style="font-size:18px;color:#880e4f;line-height:1.6;margin-bottom:14px">สถานะนี้อยู่ระหว่างรอใบเสนอราคา ไม่สามารถอัปเดตได้จนกว่าทีมจัดซื้อจะบันทึก PO Number<br><small>Awaiting PO from Purchasing. Updates are locked until PO is saved.</small></div>
+          <button type="button" class="tc-open" style="margin:0 0 10px" onclick="openTicketCard(usTicket)">📋 ดูรายละเอียดทั้งหมด / View full details</button>
           <button onclick="showGMOverride()" style="width:100%;padding:12px;background:var(--navy);color:white;border:none;border-radius:8px;font-size:18px;font-weight:700;font-family:inherit;cursor:pointer">👑 GM Override — บังคับอัปเดต</button>
         </div>
 
@@ -1946,6 +1972,17 @@ input:focus,select:focus,textarea:focus,
 
   </div>
 </div>
+
+<!-- Full ticket card popup. Lives at document root so no hidden .page can hide it. -->
+    <div class="tc-modal" id="tcModal" onclick="closeTicketCard(event)">
+      <div class="tc-sheet" onclick="event.stopPropagation()">
+        <div class="tc-head">
+          <span class="tc-t" id="tcTitle">—</span>
+          <button class="tc-x" onclick="closeTicketCard()" aria-label="Close">✕</button>
+        </div>
+        <div class="tc-body" id="tcBody"></div>
+      </div>
+    </div>
 
 <!-- ══════ SCRIPTS ══════ -->
 <script>
@@ -2301,7 +2338,8 @@ function resetUpdateStatus() {
   document.getElementById('usStatus').value = '';
   var tf = document.getElementById('usTech');
   tf.value = ''; tf.readOnly = false;
-  tf.style.background = ''; tf.style.borderColor = ''; tf.style.color = ''; tf.style.fontWeight = '';
+  tf.style.background = ''; tf.style.borderColor = ''; tf.style.color = ''; tf.style.fontWeight = ''; tf.style.cursor = '';
+  if (window._loggedInUser && window._loggedInUser.name) lockNameField(tf, window._loggedInUser.name);
   document.getElementById('usCorrection').value = '';
   document.getElementById('usParts').value = '';
   document.getElementById('usPoNumber').value = '';
@@ -2339,6 +2377,7 @@ function fullResetForm() {
   if (isUrgent) toggleUrgent();
   photos = [];
   renderPrev();
+  prResetItems();
   document.getElementById('errMsg').classList.remove('show');
   document.getElementById('submitBtn').disabled = false;
   initForm();
@@ -2371,6 +2410,27 @@ function retrySubmit() {
 // ─── FORM LOGIC ───────────────────────────────
 let isUrgent = false, photos = [], ticketNumber = '';
 
+// ── Name fields locked to the Staff ID login (ported from CCS 14 Dec 2026) ──
+// readOnly (not disabled) so the value still submits with the form.
+function lockNameField(el, name) {
+  if (!el || !name) return;
+  el.value = name;
+  el.readOnly = true;
+  el.setAttribute('aria-readonly', 'true');
+  el.style.background = '#f1f5f9';
+  el.style.borderColor = '#cbd5e1';
+  el.style.color = '#334155';
+  el.style.fontWeight = '700';
+  el.style.cursor = 'not-allowed';
+}
+function unlockNameField(el) {
+  if (!el) return;
+  el.readOnly = false;
+  el.removeAttribute('aria-readonly');
+  el.style.background = ''; el.style.borderColor = ''; el.style.color = '';
+  el.style.fontWeight = ''; el.style.cursor = '';
+}
+
 function initForm() {
   const now = new Date();
   const pad = n => String(n).padStart(2,'0');
@@ -2394,6 +2454,10 @@ function initForm() {
   initMachineCombo();
   // Refresh the machine list from the Sheet (overrides the hardcoded fallback).
   fetchMachineList();
+  // Reporter = whoever is logged in, locked (no tickets under someone else's name).
+  var _rn = document.getElementById('rname');
+  if (window._loggedInUser && window._loggedInUser.name) lockNameField(_rn, window._loggedInUser.name);
+  else unlockNameField(_rn);
 }
 
 // Recognizes both the new "Open PR / เปิดใบขอซื้อ" label and the legacy "Build / สร้าง"
@@ -2403,6 +2467,104 @@ function isPurchaseRequestType(rt) {
   rt = (rt+'').toLowerCase();
   return rt.indexOf('build') >= 0 || rt.indexOf('open pr') >= 0
       || rt.indexOf('เปิดใบขอซื้อ') >= 0 || rt.indexOf('สร้าง') >= 0;
+}
+
+// ── Open PR structured items (ported from CCS 14 Dec 2026) ─────────────────
+// Unit is descriptive only - Open PR purchases never enter the inventory sheet.
+var PR_UNITS = ['ตัว','อัน','ชุด','เส้น','เมตร','ตลับ','กล่อง','หลอด','ใบ','ลูก','กระป๋อง','ม้วน','ถุง','แผ่น','ฟุต','ลิตร','ถัง','เครื่อง','ก.ก','ML','CC','pcs'];
+var _prRowSeq = 0;
+
+function prAddItem(name, qty, unit) {
+  var wrap = document.getElementById('prItemsRows');
+  if (!wrap) return;
+  var id = ++_prRowSeq;
+  var isOther = !!(unit && PR_UNITS.indexOf(unit) < 0);
+  var opts = PR_UNITS.map(function(u){
+    return '<option value="'+u+'"'+(unit===u?' selected':'')+'>'+u+'</option>';
+  }).join('');
+  var d = document.createElement('div');
+  d.className = 'pr-item-row';
+  d.dataset.rid = id;
+  d.style.cssText = 'border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-bottom:8px';
+  d.innerHTML =
+    '<div style="display:flex;align-items:center;gap:6px;margin-bottom:6px">' +
+      '<span class="pr-idx" style="font-size:12px;color:#94a3b8;width:18px;text-align:right"></span>' +
+      '<input class="pr-name" type="text" placeholder="ชื่อสินค้า / Item name" value="'+esc(name||'')+'" style="flex:1;min-width:0">' +
+      '<button type="button" onclick="prRemoveItem('+id+')" aria-label="Remove"' +
+        ' style="border:none;background:none;color:#94a3b8;font-size:20px;line-height:1;width:36px;height:36px;cursor:pointer">×</button>' +
+    '</div>' +
+    '<div style="display:flex;gap:6px;padding-left:24px">' +
+      '<input class="pr-qty" type="number" min="1" step="1" inputmode="numeric" value="'+(qty||1)+'" style="width:78px;flex:0 0 78px">' +
+      '<select class="pr-unit" onchange="prUnitChanged(this)" style="flex:1;min-width:0">' + opts +
+        '<option value="__other__"'+(isOther?' selected':'')+'>อื่นๆ / Other…</option></select>' +
+      '<input class="pr-unit-other" type="text" placeholder="ระบุหน่วย" value="'+esc(isOther?unit:'')+'"' +
+        ' style="flex:1;min-width:0;display:'+(isOther?'block':'none')+'">' +
+    '</div>';
+  wrap.appendChild(d);
+  prRenumber();
+}
+
+function prRemoveItem(id) {
+  var row = document.querySelector('.pr-item-row[data-rid="'+id+'"]');
+  if (row) row.remove();
+  if (!document.querySelectorAll('.pr-item-row').length) prAddItem();  // never leave it empty
+  else prRenumber();
+}
+
+function prUnitChanged(sel) {
+  var other = sel.parentNode.querySelector('.pr-unit-other');
+  if (!other) return;
+  var isOther = sel.value === '__other__';
+  other.style.display = isOther ? 'block' : 'none';
+  if (isOther) other.focus(); else other.value = '';
+}
+
+function prRenumber() {
+  var rows = document.querySelectorAll('.pr-item-row');
+  for (var i = 0; i < rows.length; i++) {
+    var n = rows[i].querySelector('.pr-idx');
+    if (n) n.textContent = (i + 1) + '.';
+  }
+  var c = document.getElementById('prItemsCount');
+  if (c) c.textContent = rows.length ? rows.length + ' รายการ' : '';
+}
+
+function prResetItems() {
+  var wrap = document.getElementById('prItemsRows');
+  if (wrap) wrap.innerHTML = '';
+  prAddItem();
+}
+
+// Returns null if a named row is invalid (unit "อื่นๆ" left blank), else the item list.
+function prCollectItems() {
+  var out = [];
+  var rows = document.querySelectorAll('.pr-item-row');
+  for (var i = 0; i < rows.length; i++) {
+    var name = (rows[i].querySelector('.pr-name').value || '').trim();
+    if (!name) continue;
+    var qty = parseInt(rows[i].querySelector('.pr-qty').value, 10);
+    if (!qty || qty < 1) qty = 1;
+    var sel = rows[i].querySelector('.pr-unit');
+    var unit = sel.value === '__other__'
+      ? (rows[i].querySelector('.pr-unit-other').value || '').trim()
+      : sel.value;
+    if (sel.value === '__other__' && !unit) return null;
+    out.push({ name: name, qty: qty, unit: unit });
+  }
+  return out;
+}
+
+// Numbered block matching _parsePrItems_ (/^\s*\d+\.\s*(.+)$/), then the notes.
+// Note lines that start "1." are re-marked with "•" so they are never read as items.
+function prBuildCause(notes) {
+  var items = prCollectItems() || [];
+  var s = 'ขอซื้อ / Requested:';
+  for (var i = 0; i < items.length; i++) {
+    s += '\n' + (i + 1) + '. ' + items[i].name + ' - ' + items[i].qty + (items[i].unit ? ' ' + items[i].unit : '');
+  }
+  var n = String(notes || '').trim();
+  if (n) s += '\n\nหมายเหตุ / Notes:\n' + n.split('\n').map(function(l){ return l.replace(/^(\s*)\d+\.\s*/, '$1• '); }).join('\n');
+  return s;
 }
 
 function updateBuildInfoBox() {
@@ -2421,13 +2583,18 @@ function updateBuildInfoBox() {
   var causeLabel  = document.querySelector('label[for="cause"]');
   var causeArea   = document.getElementById('cause');
 
+  var prField = document.getElementById('prItemsField');
+  if (prField) {
+    prField.style.display = isBuild ? 'block' : 'none';
+    if (isBuild && !document.querySelectorAll('.pr-item-row').length) prAddItem();
+  }
   if (isBuild) {
     // Show category dropdown, hide free-text input
     if (mnameInput)  { mnameInput.style.display  = 'none'; mnameInput.value = ''; }
     if (mnameSelect)   mnameSelect.style.display  = 'block';
     if (mnameLabel)  mnameLabel.innerHTML = 'หมวดหมู่การจัดซื้อ <span class="en">Purchase Category</span> <span class="req">*</span>';
-    if (causeLabel)  causeLabel.innerHTML = 'รายการสินค้า/บริการที่ต้องการ <span class="en">Items / Services to Purchase</span> <span class="req">*</span>';
-    if (causeArea)   causeArea.placeholder = 'ระบุชื่อสินค้า ขนาด และจำนวนให้ชัดเจน เช่น:\n- ถุงมือยาง Size M × 10 กล่อง\n- สายพาน B-52 × 2 เส้น\n- น้ำมันหล่อลื่น Shell Omala 220 × 1 กระป๋อง\n\nSpecify item name, size, and quantity clearly.';
+    if (causeLabel)  causeLabel.innerHTML = 'เหตุผล / หมายเหตุ <span class="en">Reason / Notes (optional)</span>';
+    if (causeArea)   causeArea.placeholder = 'เหตุผลที่ต้องการซื้อ หรือรายละเอียดเพิ่มเติม / Why it is needed, any extra detail';
   } else {
     // Show free-text input, hide category dropdown
     if (mnameInput)  { mnameInput.style.display  = ''; }
@@ -2476,12 +2643,18 @@ uploadArea.addEventListener('drop', e => { e.preventDefault(); uploadArea.classL
 function validateForm() {
   const isBuildReq = isPurchaseRequestType(document.querySelector('input[name=rtype]:checked')?.value);
   // For Open PR: validate category select instead of mname input
-  const ids = isBuildReq ? ['rname','dept','cause'] : ['rname','dept','mname','cause'];
+  const ids = isBuildReq ? ['rname','dept'] : ['rname','dept','mname','cause'];
   for (const id of ids) {
     const el = document.getElementById(id);
     if (!el.value.trim()) { el.focus(); el.style.borderColor = '#ef4444'; setTimeout(() => el.style.borderColor = '', 2500); return false; }
   }
   if (isBuildReq) {
+    const items = prCollectItems();
+    if (!items || !items.length) {
+      const pf = document.getElementById('prItemsField');
+      if (pf) { pf.style.outline = '2px solid #ef4444'; pf.style.borderRadius = '8px'; setTimeout(() => pf.style.outline = '', 2500); pf.scrollIntoView({block:'center'}); }
+      return false;
+    }
     const sel = document.getElementById('mnameSelect');
     if (!sel || !sel.value) {
       if (sel) { sel.style.borderColor = '#ef4444'; setTimeout(() => sel.style.borderColor = '', 2500); }
@@ -2506,7 +2679,9 @@ async function submitForm() {
       ? document.getElementById('mnameSelect').value
       : document.getElementById('mname').value.trim(),
     refCode: '',
-    cause: document.getElementById('cause').value.trim(),
+    cause: isBuildPayload
+      ? prBuildCause(document.getElementById('cause').value)
+      : document.getElementById('cause').value.trim(),
     desiredDate: document.getElementById('ddate').value,
     photos: photos.map(p => ({name:p.name, data:p.data}))
   };
@@ -2536,11 +2711,74 @@ function resetForm() {
   document.getElementById('t1').checked = true;
   if (isUrgent) toggleUrgent();
   photos = []; renderPrev();
+  prResetItems();
   document.getElementById('errMsg').classList.remove('show');
   initForm(); window.scrollTo(0,0);
 }
 
 // ─── CHECK PROGRESS ───────────────────────────
+// ── Split-PR family lookup (ported from CCS 14 Dec 2026) ────────────
+// A split ticket shares its parent's number plus a -B/-C suffix, so the
+// family is derived from the numbers alone. Returns [] when not split.
+function splitFamily(ticketNumber, all) {
+  var root = String(ticketNumber || '').replace(/-[A-Z]$/, '');
+  var re = new RegExp('^' + root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(-[A-Z])?$');
+  var fam = (all || []).filter(function(x){ return re.test(x.ticketNumber) && x.ticketNumber !== ticketNumber; });
+  return fam.length ? fam : [];
+}
+function _spFamRow(x, onclick, big) {
+  var po = (x.poNumber && (x.poNumber+'').trim()) ? '<span style="font-family:monospace;background:#eef2ff;color:#3730a3;padding:2px 8px;border-radius:6px;font-size:'+(big?13:12)+'px">PO ' + esc(x.poNumber) + '</span>' : '<span style="font-size:12px;color:#94a3b8">ยังไม่มี PO</span>';
+  return '<div class="sp-fam-row"' + (onclick ? ' style="cursor:pointer" onclick="' + onclick + '"' : '') + '><div><div style="font-size:'+(big?14:13)+'px;font-weight:700;color:#1a2744">' + esc(x.ticketNumber) + (onclick?' <span style="color:#94a3b8;font-weight:400">›</span>':'') + '</div>' +
+    '<div style="font-size:12px;color:#64748b;margin-top:1px">' + esc(x.status) + '</div></div>' + po + '</div>';
+}
+// GM detail: related tickets, tappable to jump to that ticket's detail.
+function splitFamilyHtml(t, all, clickable) {
+  var fam = splitFamily(t.ticketNumber, all);
+  if (!fam.length) return '';
+  var rows = fam.map(function(x){ return _spFamRow(x, clickable ? "mvOpenSplit('"+esc(x.ticketNumber)+"')" : '', false); }).join('');
+  return '<div class="sp-fam"><div class="sp-fam-hd">✂️ ใบขอซื้อนี้ถูกแยก / Split PR — ' + (fam.length+1) + ' ใบที่เกี่ยวข้อง</div>' + rows + '</div>';
+}
+function mvOpenSplit(num){
+  var t=(mvTickets||[]).find(function(x){return x.ticketNumber===num;});
+  if(t){ closeDetailBtn(); setTimeout(function(){ openDetail(num); }, 180); }
+  else toast('ไม่พบใบงาน '+num+' ในมุมมองนี้','warn');
+}
+// Check page: tapping a related ticket swaps the card to that ticket (no new fetch).
+function splitFamilyCheckHtml(t) {
+  var fam = splitFamily(t.ticketNumber, window._cpAll || []);
+  if (!fam.length) return '';
+  var rows = fam.map(function(x){ return _spFamRow(x, "cpShowSplit('"+esc(x.ticketNumber)+"')", true); }).join('');
+  return '<div class="sp-fam"><div class="sp-fam-hd">✂️ ใบขอซื้อนี้ถูกแยก / Split PR — ' + (fam.length+1) + ' ใบที่เกี่ยวข้อง แตะเพื่อดู</div>' + rows + '</div>';
+}
+function cpShowSplit(num){
+  var t = (window._cpAll || []).find(function(x){ return x.ticketNumber === num; });
+  if (!t) { toast('ไม่พบใบงาน ' + num, 'warn'); return; }
+  var res = document.getElementById('cpResult');
+  if (res) { res.innerHTML = buildTicketResult(t); window.scrollTo({top: res.offsetTop - 70, behavior: 'smooth'}); }
+}
+
+// ── Full ticket card popup (ported from CCS 14 Dec 2026) ─────────────
+// Renders with buildTicketResult() - the same function as the Check Progress
+// page - so the popup and the search card can never drift apart.
+function openTicketCard(t) {
+  if (!t) return;
+  var modal = document.getElementById('tcModal');
+  var body  = document.getElementById('tcBody');
+  if (!modal || !body) return;
+  document.getElementById('tcTitle').textContent = t.ticketNumber || '—';
+  var full = Object.assign({ desiredDate: '', outsidePath: '' }, t);
+  try { body.innerHTML = buildTicketResult(full); }
+  catch (e) { body.innerHTML = '<div class="tr-empty">⚠️ แสดงผลไม่ได้ / Could not render</div>'; }
+  modal.classList.add('show');
+  document.body.style.overflow = 'hidden';
+}
+function closeTicketCard(e) {
+  if (e && e.target && e.target.id !== 'tcModal' && e.type === 'click' && e.target.closest('.tc-sheet')) return;
+  var modal = document.getElementById('tcModal');
+  if (modal) modal.classList.remove('show');
+  document.body.style.overflow = '';
+}
+
 async function searchTicket() {
   const num = document.getElementById('searchInput').value.trim().toUpperCase();
   if (!num) { toast('กรุณากรอกหมายเลข Ticket', 'warn'); return; }
@@ -2552,6 +2790,7 @@ async function searchTicket() {
     if (!json.success) throw new Error(json.error);
     const ticket = json.tickets.find(t => t.ticketNumber === num);
     if (!ticket) { res.innerHTML = '<div class="ticket-result"><div class="tr-empty">❌ ไม่พบหมายเลข Ticket นี้<br><small>Ticket not found: ' + num + '</small></div></div>'; return; }
+    window._cpAll = json.tickets;   // for the split-family panel + related-card view
     res.innerHTML = buildTicketResult(ticket);
   } catch(e) {
     res.innerHTML = '<div class="ticket-result"><div class="tr-empty">⚠️ เกิดข้อผิดพลาด / Error: ' + e.message + '</div></div>';
@@ -2677,6 +2916,7 @@ function buildTicketResult(t) {
     '<div class="tr-body"><div class="progress-track">' + stepsHTML + '</div>' +
     '<div class="status-pill-wrap">' + statusPillHtml(t.status, pillCls) + '</div>' +
     rows.map(r => '<div class="info-row"><span class="ir-label">' + r[0] + '</span><span class="ir-val">' + esc(r[1]) + '</span></div>').join('') +
+    splitFamilyCheckHtml(t) +
     buildPhotosSection(t.photos) +
     '</div></div>';
 }
@@ -2753,9 +2993,12 @@ async function lookupTicket() {
     if (savedTech) {
       techField.readOnly = true; techField.style.background = '#f0fdf4';
       techField.style.borderColor = '#86efac'; techField.style.color = '#166534'; techField.style.fontWeight = '700';
+    } else if (window._loggedInUser && window._loggedInUser.name) {
+      // No technician on the ticket yet - attribute the update to whoever is logged in, locked.
+      lockNameField(techField, window._loggedInUser.name);
     } else {
       techField.readOnly = false; techField.style.background = '';
-      techField.style.borderColor = ''; techField.style.color = ''; techField.style.fontWeight = '';
+      techField.style.borderColor = ''; techField.style.color = ''; techField.style.fontWeight = ''; techField.style.cursor = '';
     }
     document.getElementById('usCorrection').value = ticket.correction || '';
     document.getElementById('usParts').value = ticket.spareParts || '';
@@ -3134,9 +3377,29 @@ function renderManagerView(tickets) {
     return hay.indexOf(searchTerm) >= 0;
   };
 
+  // ── Fold split children (-B, -C…) into their parent's card (ported from CCS) ──
+  // A child is hidden ONLY while its parent is present and itself open.
+  // Orphans (parent completed, archived or missing) show as normal cards.
+  const byNum = {};
+  for (let i0 = 0; i0 < tickets.length; i0++) { byNum[tickets[i0].ticketNumber] = tickets[i0]; tickets[i0]._splitKids = null; }
+  const hiddenKids = {};
+  for (let i1 = 0; i1 < tickets.length; i1++) {
+    const c = tickets[i1];
+    const m = (c.ticketNumber || '').match(/^(.*)-[A-Z]$/);
+    if (!m) continue;
+    const p = byNum[m[1]];
+    if (!p) continue;
+    const pst = p.status || '', cst = c.status || '';
+    if (pst.indexOf('Completed') >= 0 || pst.indexOf('Cancelled') >= 0) continue;
+    if (cst.indexOf('Completed') >= 0 || cst.indexOf('Cancelled') >= 0) continue;
+    (p._splitKids = p._splitKids || []).push(c);
+    hiddenKids[c.ticketNumber] = true;
+  }
+
   let searchMatchCount = 0;
   for (let i = 0; i < tickets.length; i++) {
     const t = tickets[i];
+    if (hiddenKids[t.ticketNumber]) continue;   // rendered inside the parent card
     const st = t.status || '';
 
     // Completed → skip entirely. Cancelled → collect for the red flashcard, then skip the rest.
@@ -3315,6 +3578,15 @@ function buildMvTicket(t, showAssign, now) {
     t.status.includes('Outside Team') ? 'background:#f3e5f5;color:#4a235a' :
     'background:#fff8e1;color:#f57f17';
 
+  const kids = t._splitKids || [];
+  const splitBadge = kids.length ? '<span style="background:#eef2ff;color:#3730a3;font-size:15px;font-weight:700;padding:2px 8px;border-radius:10px;margin-left:6px">✂️ +' + kids.length + '</span>' : '';
+  const kidsHtml = kids.length
+    ? '<div style="margin-top:8px;border-top:1px dashed #c7d2fe;padding-top:7px">' + kids.map(function(k){
+        var kpo = (k.poNumber && (''+k.poNumber).trim()) ? ' · <span style="font-family:monospace">PO ' + esc(k.poNumber) + '</span>' : '';
+        return '<div onclick="event.stopPropagation();openDetail(\''+esc(k.ticketNumber)+'\')" style="display:flex;justify-content:space-between;gap:8px;font-size:14px;color:#3730a3;padding:4px 2px;cursor:pointer">' +
+               '<span>✂️ ' + esc(k.ticketNumber) + '</span><span style="color:#64748b">' + esc(k.status) + kpo + '</span></div>';
+      }).join('') + '</div>'
+    : '';
   const urgentBadge  = isUrgentT ? '<span style="background:#fde8e8;color:#c0392b;font-size:16px;font-weight:700;padding:2px 8px;border-radius:10px;margin-left:6px">🔴 ด่วน</span>' : '';
   const overdueBadge = isOverdue  ? '<span style="background:#fde8e8;color:#c0392b;font-size:16px;font-weight:700;padding:2px 8px;border-radius:10px;margin-left:4px">⚠️ เกินกำหนด</span>' : '';
   const isGM = mvCurrentRole === 'gm';
@@ -3338,7 +3610,7 @@ function buildMvTicket(t, showAssign, now) {
     <div class="mv-ticket${isUrgentT ? ' urgent' : ''}" id="mvt-${esc(t.ticketNumber)}">
       <div class="mv-ticket-head" onclick="openDetail('${esc(t.ticketNumber)}')" style="cursor:pointer">
         <div class="mv-ticket-info">
-          <div class="mv-ticket-num">${esc(t.ticketNumber)}${urgentBadge}${overdueBadge}</div>
+          <div class="mv-ticket-num">${esc(t.ticketNumber)}${urgentBadge}${splitBadge}${overdueBadge}</div>
           <div class="mv-ticket-machine">${esc(t.machine || '—')}</div>
           <div class="mv-ticket-dept">🏭 ${esc(t.department || '—')} · 👤 ${esc(t.reporter || '—')}</div>
         </div>
@@ -3352,6 +3624,7 @@ function buildMvTicket(t, showAssign, now) {
       </div>
       ${t.cause ? `<div class="mv-cause" onclick="openDetail('${esc(t.ticketNumber)}')" style="cursor:pointer">💬 ${esc(t.cause)}</div>` : ''}
       <div style="padding:0 16px 10px;font-size:15px;color:var(--g400);text-align:center;cursor:pointer" onclick="openDetail('${esc(t.ticketNumber)}')">👆 แตะเพื่อดูรายละเอียด / Tap for details</div>
+      ${kidsHtml ? `<div style="padding:0 16px">${kidsHtml}</div>` : ''}
       ${assignRow}
     </div>`;
 }
@@ -3645,6 +3918,9 @@ function buildDetailContent(t) {
       </div>`;
   }
 
+  // Split-PR family - each related ticket with its status and PO, tappable.
+  html += splitFamilyHtml(t, mvTickets || [], true);
+
   // Completion section
   if (t.completedDate || t.notes) {
     html += `
@@ -3846,7 +4122,11 @@ function openCancelModal(ticketNumber, hasPO) {
   document.getElementById('cancelModalTicketNum').textContent = ticketNumber;
   document.getElementById('cancelPOWarning').style.display = cpCancelHasPO ? 'block' : 'none';
   document.getElementById('cancelReason').value = '';
-  document.getElementById('cancelledBy').value = '';
+  // The cancel is performed by whoever is logged in - name locked from Staff ID.
+  var _cb = document.getElementById('cancelledBy');
+  _cb.value = '';
+  if (window._loggedInUser && window._loggedInUser.name) lockNameField(_cb, window._loggedInUser.name);
+  else unlockNameField(_cb);
   document.getElementById('cancelReasonErr').style.display = 'none';
   document.getElementById('cancelConfirmBtn').disabled = false;
   document.getElementById('cancelConfirmBtn').textContent = '❌ ยืนยันการยกเลิก / Confirm Cancel';
@@ -4168,7 +4448,7 @@ function techCreateTicket(){
   goPage('page-form');
   try{
     var u=window._loggedInUser;
-    if(u&&u.name){var rn=document.getElementById('rname');if(rn)rn.value=u.name;}
+    if(u&&u.name){lockNameField(document.getElementById('rname'),u.name);}
   }catch(e){}
 }
 
@@ -4277,7 +4557,8 @@ function tRenderDetail(){
   if(_isFroz){
     var fzMsg={'Waiting Parts':'รออะไหล่ — รอ PO จากจัดซื้อ','Outside Team':'รอทีมภายนอก — รอจัดซื้อดำเนินการ','Inquiring':'ขอใบเสนอราคา — รอจัดซื้อสอบราคา','PR Pending':'รออนุมัติ PR จาก GM'}[st]||'ใบงานถูกระงับ';
     h+=photoHtml;
-    h+='<div class="td-banner froz"><div class="bt">🔒 '+fzMsg+'</div><div class="bs">ไม่สามารถอัพเดทได้จนกว่าสถานะจะเปลี่ยน</div></div>';
+    h+='<div class="td-banner froz" style="cursor:pointer" onclick="openTicketCard(_techCurrent)"><div class="bt">🔒 '+fzMsg+'</div><div class="bs">ไม่สามารถอัพเดทได้จนกว่าสถานะจะเปลี่ยน</div></div>';
+    h+='<button class="tc-open" onclick="openTicketCard(_techCurrent)">📋 ดูรายละเอียดทั้งหมด / View full details</button>';
     h+=logHtml;document.getElementById('techDetailInner').innerHTML=h;return;
   }
   var _poReady=st==='Waiting Parts'&&_hasPO;
